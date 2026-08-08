@@ -1,0 +1,16 @@
+[
+  {
+    "username": "admin",
+    "message": "Your resource \"cs\" was uploaded successfully!",
+    "type": "upload",
+    "date": "2026-07-22T21:52:11.943Z",
+    "read": false
+  },
+  {
+    "username": "admin",
+    "message": "Your resource \"study \" was uploaded successfully!",
+    "type": "upload",
+    "date": "2026-07-24T20:15:44.963Z",
+    "read": false
+  }
+]
