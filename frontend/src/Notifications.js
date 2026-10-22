@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// Sends the login token so the server knows whose notifications to return
+const authHeaders = () => ({
+  Authorization: 'Bearer ' + localStorage.getItem('token')
+});
+
 function Notifications() {
   const navigate = useNavigate();
   const username = localStorage.getItem('username');
@@ -8,21 +13,40 @@ function Notifications() {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!token) navigate('/');
+    if (!token) {
+      navigate('/');
+      return;
+    }
     fetchNotifications();
   }, [navigate]);
 
   const fetchNotifications = async () => {
-    const res = await fetch(`http://localhost:5000/api/notifications/${username}`);
+    const res = await fetch(`http://localhost:5000/api/notifications/${username}`, {
+      headers: authHeaders()
+    });
+    if (res.status === 401) {
+      localStorage.clear();
+      navigate('/');
+      return;
+    }
     const data = await res.json();
     if (data.success) setNotifications(data.notifications);
   };
 
   const markAllRead = async () => {
     await fetch(`http://localhost:5000/api/notifications/read/${username}`, {
-      method: 'PUT'
+      method: 'PUT',
+      headers: authHeaders()
     });
     fetchNotifications();
+  };
+
+  const iconFor = (type) => {
+    if (type === 'upload') return '📤';
+    if (type === 'approval') return '✅';
+    if (type === 'rejection') return '❌';
+    if (type === 'download') return '⬇️';
+    return '🔔';
   };
 
   return (
@@ -58,9 +82,9 @@ function Notifications() {
             </div>
           ) : (
             notifications.map((notif, i) => (
-              <div key={i} className={`px-6 py-4 border-b border-gray-100 flex items-start gap-4 ${!notif.read ? 'bg-blue-50' : ''}`}>
+              <div key={notif._id || i} className={`px-6 py-4 border-b border-gray-100 flex items-start gap-4 ${!notif.read ? 'bg-blue-50' : ''}`}>
                 <div className="text-2xl">
-                  {notif.type === 'upload' ? '📤' : notif.type === 'download' ? '⬇️' : '🔔'}
+                  {iconFor(notif.type)}
                 </div>
                 <div className="flex-1">
                   <p className="text-gray-800 font-medium">{notif.message}</p>

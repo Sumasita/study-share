@@ -1,30 +1,42 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// Sends the login token so the server knows whose bookmarks to use
+const authHeaders = () => ({
+  Authorization: 'Bearer ' + localStorage.getItem('token')
+});
+
 function Bookmarks() {
   const navigate = useNavigate();
   const username = localStorage.getItem('username');
-  const [bookmarks, setBookmarks] = useState([]);
   const [resources, setResources] = useState([]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!token) navigate('/');
+    if (!token) {
+      navigate('/');
+      return;
+    }
     fetchBookmarks();
   }, [navigate]);
 
   const fetchBookmarks = async () => {
-    const res = await fetch(`http://localhost:5000/api/bookmarks/${username}`);
-    const data = await res.json();
-    if (data.success) {
-      setBookmarks(data.bookmarks);
-      setResources(data.resources);
+    const res = await fetch(`http://localhost:5000/api/bookmarks/${username}`, {
+      headers: authHeaders()
+    });
+    if (res.status === 401) {
+      localStorage.clear();
+      navigate('/');
+      return;
     }
+    const data = await res.json();
+    if (data.success) setResources(data.resources);
   };
 
   const handleRemoveBookmark = async (resourceId) => {
     const res = await fetch(`http://localhost:5000/api/bookmarks/${username}/${resourceId}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: authHeaders()
     });
     const data = await res.json();
     alert(data.message);
@@ -33,6 +45,7 @@ function Bookmarks() {
 
   const handleDownload = (id) => {
     window.open(`http://localhost:5000/api/resources/download/${id}`, '_blank');
+    setTimeout(fetchBookmarks, 1500); // refresh so the download count updates
   };
 
   return (
@@ -63,7 +76,7 @@ function Bookmarks() {
             </div>
           ) : (
             resources.map((resource) => (
-              <div key={resource.id} className="px-6 py-4 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50 transition">
+              <div key={resource._id} className="px-6 py-4 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50 transition">
                 <div>
                   <h4 className="font-bold text-blue-900 mb-1">{resource.title}</h4>
                   <p className="text-gray-500 text-sm mb-2">{resource.description}</p>
@@ -74,10 +87,10 @@ function Bookmarks() {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => handleDownload(resource.id)} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
+                  <button onClick={() => handleDownload(resource._id)} className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
                     ⬇ Download
                   </button>
-                  <button onClick={() => handleRemoveBookmark(resource.id)} className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
+                  <button onClick={() => handleRemoveBookmark(resource._id)} className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
                     🗑 Remove
                   </button>
                 </div>

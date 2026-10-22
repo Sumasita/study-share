@@ -32,8 +32,10 @@ function AdminPanel() {
     else alert(data.message);
   };
 
-  const fetchResources = async () => {
-    const res = await fetch('http://localhost:5000/api/resources');
+   const fetchResources = async () => {
+    const res = await fetch('http://localhost:5000/api/resources', {
+      headers: authHeaders()
+    });
     const data = await res.json();
     if (data.success) setResources(data.resources);
   };

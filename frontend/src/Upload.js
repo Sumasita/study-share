@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// Sends the login token so the server knows who is uploading
+const authHeaders = () => ({
+  Authorization: 'Bearer ' + localStorage.getItem('token')
+});
+
 function Upload() {
   const navigate = useNavigate();
   const [title, setTitle] = useState('');
@@ -9,31 +14,42 @@ function Upload() {
   const [semester, setSemester] = useState('');
   const [file, setFile] = useState(null);
   const [message, setMessage] = useState('');
+  const [isError, setIsError] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const handleUpload = async (e) => {
     e.preventDefault();
     if (!file) return alert('Please select a file!');
-    
+
     const formData = new FormData();
     formData.append('title', title);
     formData.append('description', description);
     formData.append('category', category);
     formData.append('semester', semester);
     formData.append('file', file);
-    formData.append('uploader', localStorage.getItem('username'));
 
-    const res = await fetch('http://localhost:5000/api/resources/upload', {
-      method: 'POST',
-      headers: { Authorization: localStorage.getItem('token') },
-      body: formData
-    });
-    const data = await res.json();
-    if (data.success) {
-      setMessage('Resource uploaded successfully!');
-      setTimeout(() => navigate('/dashboard'), 2000);
-    } else {
-      setMessage(data.message);
+    setLoading(true);
+    setMessage('');
+    try {
+      const res = await fetch('http://localhost:5000/api/resources/upload', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: formData
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsError(false);
+        setMessage('Resource uploaded! It will appear after admin approval.');
+        setTimeout(() => navigate('/dashboard'), 2500);
+      } else {
+        setIsError(true);
+        setMessage(data.message);
+      }
+    } catch (err) {
+      setIsError(true);
+      setMessage('Could not reach the server. Please try again!');
     }
+    setLoading(false);
   };
 
   return (
@@ -52,7 +68,7 @@ function Upload() {
         <h2 style={{ color: '#1F4E79', marginTop: 0 }}>Upload Resource</h2>
         
         {message && (
-          <div style={{ padding: '10px', backgroundColor: '#C6EFCE', color: '#375623', borderRadius: '5px', marginBottom: '20px' }}>
+          <div style={{ padding: '10px', backgroundColor: isError ? '#FFC7CE' : '#C6EFCE', color: isError ? '#9C0006' : '#375623', borderRadius: '5px', marginBottom: '20px' }}>
             {message}
           </div>
         )}
@@ -124,8 +140,8 @@ function Upload() {
             style={{ width: '100%', padding: '10px', marginBottom: '20px', marginTop: '5px', borderRadius: '5px', border: '1px solid #ccc', fontSize: '14px', boxSizing: 'border-box' }}
           />
 
-          <button type="submit" style={{ width: '100%', padding: '12px', backgroundColor: '#1F4E79', color: 'white', border: 'none', borderRadius: '5px', fontSize: '16px', cursor: 'pointer' }}>
-            Upload Resource
+          <button type="submit" disabled={loading} style={{ width: '100%', padding: '12px', backgroundColor: '#1F4E79', color: 'white', border: 'none', borderRadius: '5px', fontSize: '16px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1 }}>
+            {loading ? 'Uploading...' : 'Upload Resource'}
           </button>
         </form>
       </div>

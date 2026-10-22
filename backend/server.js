@@ -113,6 +113,27 @@ const adminOnly = async (req, res, next) => {
   next();
 };
 
+// Optional login: if a valid token is sent we know who is asking, otherwise treat as guest
+const optionalAuth = (req, res, next) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (token) {
+    try {
+      req.user = jwt.verify(token, JWT_SECRET);
+    } catch (err) {
+      // invalid or expired token: continue as a guest
+    }
+  }
+  next();
+};
+
+// True if the logged-in user owns the resource or is an admin
+const canModify = async (req, resource) => {
+  if (resource.uploader === req.user.username) return true;
+  const user = await User.findById(req.user.id);
+  return !!user && user.role === 'admin';
+};
+
 // ── FILE UPLOAD ──────────────────────────────────────
 const ALLOWED_EXTENSIONS = [
   '.pdf', '.doc', '.docx', '.ppt', '.pptx',
@@ -159,6 +180,8 @@ app.post('/api/auth/register', async (req, res) => {
   }
   const exists = await User.findOne({ email });
   if (exists) return res.json({ success: false, message: 'Email already registered!' });
+  const nameTaken = await User.findOne({ username: username.trim() });
+  if (nameTaken) return res.json({ success: false, message: 'Username is already taken!' });
   const hashedPassword = await bcrypt.hash(password, 10);
   // Role is ALWAYS student here. Admins are created only with createAdmin.js
   await User.create({ username: username.trim(), email, password: hashedPassword, role: 'student' });
@@ -184,11 +207,12 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // UPLOAD RESOURCE
-app.post('/api/resources/upload', upload.single('file'), async (req, res) => {
+app.post('/api/resources/upload', authMiddleware, upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.json({ success: false, message: 'Please select a file to upload!' });
   }
-  const { title, description, category, semester, uploader } = req.body;
+  const { title, description, category, semester } = req.body;
+  const uploader = req.user.username; // trusted: comes from the login token
   if (!title || !title.trim()) {
     removeFile(req.file.filename);
     return res.json({ success: false, message: 'Title is required!' });
@@ -204,15 +228,28 @@ app.post('/api/resources/upload', upload.single('file'), async (req, res) => {
 });
 
 // GET ALL RESOURCES
-app.get('/api/resources', async (req, res) => {
-  const resources = await Resource.find();
+// Admin sees everything. Students see approved resources + their own uploads.
+// Guests (no valid token) see approved resources only.
+app.get('/api/resources', optionalAuth, async (req, res) => {
+  let filter = { status: 'approved' };
+  if (req.user) {
+    const user = await User.findById(req.user.id);
+    if (user && user.role === 'admin') {
+      filter = {};
+    } else if (user) {
+      filter = { $or: [{ status: 'approved' }, { uploader: user.username }] };
+    }
+  }
+  const resources = await Resource.find(filter);
   res.json({ success: true, resources });
 });
 
-// DOWNLOAD RESOURCE
+// DOWNLOAD RESOURCE (only approved resources can be downloaded)
 app.get('/api/resources/download/:id', async (req, res) => {
   const resource = await Resource.findById(req.params.id);
-  if (!resource) return res.json({ success: false, message: 'Resource not found!' });
+  if (!resource || resource.status !== 'approved') {
+    return res.json({ success: false, message: 'Resource not found!' });
+  }
   const filePath = path.join(__dirname, 'uploads', path.basename(resource.file_path));
   if (!fs.existsSync(filePath)) {
     return res.json({ success: false, message: 'File is missing on the server!' });
@@ -223,14 +260,18 @@ app.get('/api/resources/download/:id', async (req, res) => {
 });
 
 // RATE RESOURCE
-app.post('/api/resources/rate/:id', async (req, res) => {
-  const { username, score, review } = req.body;
+app.post('/api/resources/rate/:id', authMiddleware, async (req, res) => {
+  const { score, review } = req.body;
+  const username = req.user.username; // trusted: comes from the login token
   const value = parseInt(score, 10);
   if (!Number.isInteger(value) || value < 1 || value > 5) {
     return res.json({ success: false, message: 'Rating must be between 1 and 5!' });
   }
   const resource = await Resource.findById(req.params.id);
   if (!resource) return res.json({ success: false, message: 'Resource not found!' });
+  if (resource.uploader === username) {
+    return res.json({ success: false, message: 'You cannot rate your own resource!' });
+  }
   const alreadyRated = resource.ratings.find(r => r.username === username);
   if (alreadyRated) return res.json({ success: false, message: 'Already rated!' });
   resource.ratings.push({ username, score: value, review, rated_at: new Date() });
@@ -239,14 +280,30 @@ app.post('/api/resources/rate/:id', async (req, res) => {
 });
 
 // EDIT RESOURCE
-app.put('/api/resources/edit/:id', async (req, res) => {
+app.put('/api/resources/edit/:id', authMiddleware, async (req, res) => {
   const { title, description, category } = req.body;
-  await Resource.findByIdAndUpdate(req.params.id, { title, description, category });
+  if (typeof title !== 'string' || !title.trim()) {
+    return res.json({ success: false, message: 'Title is required!' });
+  }
+  const resource = await Resource.findById(req.params.id);
+  if (!resource) return res.json({ success: false, message: 'Resource not found!' });
+  if (!(await canModify(req, resource))) {
+    return res.status(403).json({ success: false, message: 'You can only edit your own resources!' });
+  }
+  resource.title = title.trim();
+  resource.description = description;
+  resource.category = category;
+  await resource.save();
   res.json({ success: true, message: 'Resource updated!' });
 });
 
-// DELETE OWN RESOURCE
-app.delete('/api/resources/:id', async (req, res) => {
+// DELETE OWN RESOURCE (owner or admin only)
+app.delete('/api/resources/:id', authMiddleware, async (req, res) => {
+  const resource = await Resource.findById(req.params.id);
+  if (!resource) return res.json({ success: false, message: 'Resource not found!' });
+  if (!(await canModify(req, resource))) {
+    return res.status(403).json({ success: false, message: 'You can only delete your own resources!' });
+  }
   await deleteResourceCompletely(req.params.id);
   res.json({ success: true, message: 'Resource deleted!' });
 });
@@ -308,20 +365,22 @@ app.put('/api/admin/resources/reject/:id', authMiddleware, adminOnly, async (req
 });
 
 // GET NOTIFICATIONS
-app.get('/api/notifications/:username', async (req, res) => {
-  const notifications = await Notification.find({ username: req.params.username }).sort({ date: -1 });
+app.get('/api/notifications/:username', authMiddleware, async (req, res) => {
+  // the :username in the URL is ignored; a user can only read their own notifications
+  const notifications = await Notification.find({ username: req.user.username }).sort({ date: -1 });
   res.json({ success: true, notifications });
 });
 
 // MARK ALL READ
-app.put('/api/notifications/read/:username', async (req, res) => {
-  await Notification.updateMany({ username: req.params.username }, { read: true });
+app.put('/api/notifications/read/:username', authMiddleware, async (req, res) => {
+  await Notification.updateMany({ username: req.user.username }, { read: true });
   res.json({ success: true });
 });
 
 // ADD BOOKMARK
-app.post('/api/bookmarks/:username/:resourceId', async (req, res) => {
-  const { username, resourceId } = req.params;
+app.post('/api/bookmarks/:username/:resourceId', authMiddleware, async (req, res) => {
+  const username = req.user.username; // trusted: the :username in the URL is ignored
+  const { resourceId } = req.params;
   const exists = await Bookmark.findOne({ username, resourceId });
   if (exists) return res.json({ success: false, message: 'Already bookmarked!' });
   await Bookmark.create({ username, resourceId });
@@ -329,16 +388,17 @@ app.post('/api/bookmarks/:username/:resourceId', async (req, res) => {
 });
 
 // GET BOOKMARKS
-app.get('/api/bookmarks/:username', async (req, res) => {
-  const bookmarks = await Bookmark.find({ username: req.params.username });
+app.get('/api/bookmarks/:username', authMiddleware, async (req, res) => {
+  const bookmarks = await Bookmark.find({ username: req.user.username });
   const resourceIds = bookmarks.map(b => b.resourceId);
-  const resources = await Resource.find({ _id: { $in: resourceIds } });
+  const resources = await Resource.find({ _id: { $in: resourceIds }, status: 'approved' });
   res.json({ success: true, bookmarks, resources });
 });
 
 // REMOVE BOOKMARK
-app.delete('/api/bookmarks/:username/:resourceId', async (req, res) => {
-  const { username, resourceId } = req.params;
+app.delete('/api/bookmarks/:username/:resourceId', authMiddleware, async (req, res) => {
+  const username = req.user.username; // the :username in the URL is ignored
+  const { resourceId } = req.params;
   await Bookmark.findOneAndDelete({ username, resourceId });
   res.json({ success: true, message: 'Bookmark removed!' });
 });

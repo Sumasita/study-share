@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// Sends the login token with requests that need to know who is calling
+const authHeaders = () => ({
+  Authorization: 'Bearer ' + localStorage.getItem('token')
+});
+
 function Dashboard() {
   const navigate = useNavigate();
   const username = localStorage.getItem('username');
@@ -13,12 +18,17 @@ function Dashboard() {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!token) navigate('/');
+    if (!token) {
+      navigate('/');
+      return;
+    }
     fetchResources();
   }, [navigate]);
 
   const fetchResources = async () => {
-    const res = await fetch('http://localhost:5000/api/resources');
+    const res = await fetch('http://localhost:5000/api/resources', {
+      headers: authHeaders()
+    });
     const data = await res.json();
     if (data.success) setResources(data.resources);
   };
@@ -30,6 +40,7 @@ function Dashboard() {
 
   const handleDownload = (id) => {
     window.open(`http://localhost:5000/api/resources/download/${id}`, '_blank');
+    setTimeout(fetchResources, 1500); // refresh so the download count updates
   };
 
   const handleRate = async (id) => {
@@ -38,30 +49,54 @@ function Dashboard() {
     const review = prompt('Write a review (optional):');
     const res = await fetch(`http://localhost:5000/api/resources/rate/${id}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, score, review })
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ score, review })
     });
     const data = await res.json();
     alert(data.message);
+    if (res.status === 401) {
+      localStorage.clear();
+      navigate('/');
+      return;
+    }
     fetchResources();
   };
 
   const handleBookmark = async (id) => {
     const res = await fetch(`http://localhost:5000/api/bookmarks/${username}/${id}`, {
-      method: 'POST'
+      method: 'POST',
+      headers: authHeaders()
     });
     const data = await res.json();
     alert(data.message);
+    if (res.status === 401) {
+      localStorage.clear();
+      navigate('/');
+    }
   };
 
-  const filtered = resources.filter(r => {
-    const matchSearch = r.title.toLowerCase().includes(search.toLowerCase()) ||
-      r.category.toLowerCase().includes(search.toLowerCase());
+  // Only approved resources are shown to students (pending/rejected are hidden)
+  const approved = resources.filter(r => r.status === 'approved');
+
+  const avgRating = (r) => r.ratings.reduce((a, b) => a + b.score, 0) / r.ratings.length;
+
+  const topRated = approved
+    .filter(r => r.ratings.length > 0)
+    .sort((a, b) => avgRating(b) - avgRating(a))
+    .slice(0, 3);
+
+  const mostDownloaded = [...approved]
+    .sort((a, b) => b.download_count - a.download_count)
+    .slice(0, 3);
+
+  const filtered = approved.filter(r => {
+    const text = search.toLowerCase();
+    const matchSearch = (r.title || '').toLowerCase().includes(text) ||
+      (r.category || '').toLowerCase().includes(text);
     const matchType = filterType ? r.file_type === filterType : true;
     const matchCategory = filterCategory ? r.category === filterCategory : true;
     const matchSemester = filterSemester ? r.semester === filterSemester : true;
-    const matchStatus = r.status === 'approved';
-    return matchSearch && matchType && matchCategory && matchSemester && matchStatus;
+    return matchSearch && matchType && matchCategory && matchSemester;
   });
 
   return (
@@ -100,7 +135,7 @@ function Dashboard() {
         {/* STATS */}
         <div className="grid grid-cols-3 gap-6 mb-8">
           <div className="bg-white rounded-xl p-6 shadow text-center">
-            <h3 className="text-4xl font-bold text-blue-900">{resources.length}</h3>
+            <h3 className="text-4xl font-bold text-blue-900">{approved.length}</h3>
             <p className="text-gray-500 mt-1">Total Resources</p>
           </div>
           <div className="bg-white rounded-xl p-6 shadow text-center">
@@ -108,7 +143,7 @@ function Dashboard() {
             <p className="text-gray-500 mt-1">My Uploads</p>
           </div>
           <div className="bg-white rounded-xl p-6 shadow text-center">
-            <h3 className="text-4xl font-bold text-orange-600">{resources.reduce((a, b) => a + b.download_count, 0)}</h3>
+            <h3 className="text-4xl font-bold text-orange-600">{approved.reduce((a, b) => a + (b.download_count || 0), 0)}</h3>
             <p className="text-gray-500 mt-1">Total Downloads</p>
           </div>
         </div>
@@ -119,26 +154,18 @@ function Dashboard() {
             <div className="px-6 py-4 border-b border-gray-100 bg-orange-50">
               <h3 className="text-orange-600 font-bold">⭐ Top Rated Resources</h3>
             </div>
-            {[...resources]
-              .filter(r => r.ratings.length > 0)
-              .sort((a, b) => {
-                const avgA = a.ratings.reduce((x, y) => x + y.score, 0) / a.ratings.length;
-                const avgB = b.ratings.reduce((x, y) => x + y.score, 0) / b.ratings.length;
-                return avgB - avgA;
-              })
-              .slice(0, 3)
-              .map(r => (
-                <div key={r._id} className="px-6 py-3 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50">
-                  <div>
-                    <p className="font-semibold text-blue-900 text-sm">{r.title}</p>
-                    <p className="text-gray-400 text-xs">{r.category}</p>
-                  </div>
-                  <span className="text-orange-500 font-bold text-sm">
-                    ⭐ {(r.ratings.reduce((a, b) => a + b.score, 0) / r.ratings.length).toFixed(1)}
-                  </span>
+            {topRated.map(r => (
+              <div key={r._id} className="px-6 py-3 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50">
+                <div>
+                  <p className="font-semibold text-blue-900 text-sm">{r.title}</p>
+                  <p className="text-gray-400 text-xs">{r.category}</p>
                 </div>
-              ))}
-            {resources.filter(r => r.ratings.length > 0).length === 0 && (
+                <span className="text-orange-500 font-bold text-sm">
+                  ⭐ {avgRating(r).toFixed(1)}
+                </span>
+              </div>
+            ))}
+            {topRated.length === 0 && (
               <p className="text-center text-gray-400 py-4 text-sm">No rated resources yet!</p>
             )}
           </div>
@@ -147,19 +174,16 @@ function Dashboard() {
             <div className="px-6 py-4 border-b border-gray-100 bg-teal-50">
               <h3 className="text-teal-600 font-bold">🔥 Most Downloaded</h3>
             </div>
-            {[...resources]
-              .sort((a, b) => b.download_count - a.download_count)
-              .slice(0, 3)
-              .map(r => (
-                <div key={r._id} className="px-6 py-3 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50">
-                  <div>
-                    <p className="font-semibold text-blue-900 text-sm">{r.title}</p>
-                    <p className="text-gray-400 text-xs">{r.category}</p>
-                  </div>
-                  <span className="text-teal-600 font-bold text-sm">⬇ {r.download_count}</span>
+            {mostDownloaded.map(r => (
+              <div key={r._id} className="px-6 py-3 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50">
+                <div>
+                  <p className="font-semibold text-blue-900 text-sm">{r.title}</p>
+                  <p className="text-gray-400 text-xs">{r.category}</p>
                 </div>
-              ))}
-            {resources.length === 0 && (
+                <span className="text-teal-600 font-bold text-sm">⬇ {r.download_count}</span>
+              </div>
+            ))}
+            {approved.length === 0 && (
               <p className="text-center text-gray-400 py-4 text-sm">No resources yet!</p>
             )}
           </div>
@@ -235,7 +259,7 @@ function Dashboard() {
                     <span className="text-gray-400 text-xs">{resource.file_type}</span>
                     <span className="text-orange-500 text-xs">
                       ⭐ {resource.ratings.length > 0
-                        ? (resource.ratings.reduce((a, b) => a + b.score, 0) / resource.ratings.length).toFixed(1)
+                        ? avgRating(resource).toFixed(1)
                         : 'No ratings'}
                     </span>
                   </div>
