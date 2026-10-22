@@ -156,9 +156,7 @@ function Dashboard() {
                     <p className="font-semibold text-blue-900 text-sm">{r.title}</p>
                     <p className="text-gray-400 text-xs">{r.category}</p>
                   </div>
-                  <span className="text-teal-600 font-bold text-sm">
-                    ⬇ {r.download_count}
-                  </span>
+                  <span className="text-teal-600 font-bold text-sm">⬇ {r.download_count}</span>
                 </div>
               ))}
             {resources.length === 0 && (
@@ -167,7 +165,7 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* SEARCH + UPLOAD */}
+        {/* SEARCH + FILTERS */}
         <div className="flex gap-4 mb-6 flex-wrap">
           <input
             type="text"
@@ -176,11 +174,7 @@ function Dashboard() {
             onChange={(e) => setSearch(e.target.value)}
             className="flex-1 px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
           />
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
-          >
+          <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500">
             <option value="">All Types</option>
             <option value=".pdf">PDF</option>
             <option value=".docx">DOCX</option>
@@ -188,11 +182,7 @@ function Dashboard() {
             <option value=".png">PNG</option>
             <option value=".jpg">JPG</option>
           </select>
-          <select
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
-          >
+          <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500">
             <option value="">All Departments</option>
             <option value="Computer Science">Computer Science</option>
             <option value="Software Engineering">Software Engineering</option>
@@ -205,11 +195,7 @@ function Dashboard() {
             <option value="Chemistry">Chemistry</option>
             <option value="English">English</option>
           </select>
-          <select
-            value={filterSemester}
-            onChange={(e) => setFilterSemester(e.target.value)}
-            className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500"
-          >
+          <select value={filterSemester} onChange={(e) => setFilterSemester(e.target.value)} className="px-4 py-3 border-2 border-gray-200 rounded-lg focus:outline-none focus:border-blue-500">
             <option value="">All Semesters</option>
             <option value="Semester 1">Semester 1</option>
             <option value="Semester 2">Semester 2</option>
@@ -230,7 +216,6 @@ function Dashboard() {
           <div className="px-6 py-4 border-b border-gray-100">
             <h2 className="text-blue-900 font-bold text-lg">All Resources</h2>
           </div>
-
           {filtered.length === 0 ? (
             <div className="text-center py-16 text-gray-400">
               <div className="text-5xl mb-3">📂</div>
@@ -244,6 +229,7 @@ function Dashboard() {
                   <p className="text-gray-500 text-sm mb-2">{resource.description}</p>
                   <div className="flex gap-3 flex-wrap">
                     <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-semibold">{resource.category}</span>
+                    {resource.semester && <span className="bg-pink-100 text-pink-800 px-3 py-1 rounded-full text-xs font-semibold">{resource.semester}</span>}
                     <span className="text-gray-400 text-xs">By: {resource.uploader}</span>
                     <span className="text-gray-400 text-xs">⬇ {resource.download_count}</span>
                     <span className="text-gray-400 text-xs">{resource.file_type}</span>

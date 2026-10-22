@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// Sends the login token with admin requests so the server knows who is calling
+const authHeaders = () => ({
+  Authorization: 'Bearer ' + localStorage.getItem('token')
+});
+
 function AdminPanel() {
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
@@ -12,15 +17,19 @@ function AdminPanel() {
     if (role !== 'admin') {
       alert('Access denied!');
       navigate('/dashboard');
+      return;
     }
     fetchUsers();
     fetchResources();
   }, [navigate]);
 
   const fetchUsers = async () => {
-    const res = await fetch('http://localhost:5000/api/admin/users');
+    const res = await fetch('http://localhost:5000/api/admin/users', {
+      headers: authHeaders()
+    });
     const data = await res.json();
     if (data.success) setUsers(data.users);
+    else alert(data.message);
   };
 
   const fetchResources = async () => {
@@ -32,7 +41,8 @@ function AdminPanel() {
   const handleDeleteResource = async (id) => {
     if (!window.confirm('Delete this resource?')) return;
     const res = await fetch(`http://localhost:5000/api/admin/resources/${id}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: authHeaders()
     });
     const data = await res.json();
     alert(data.message);
@@ -41,7 +51,8 @@ function AdminPanel() {
 
   const handleApprove = async (id) => {
     const res = await fetch(`http://localhost:5000/api/admin/resources/approve/${id}`, {
-      method: 'PUT'
+      method: 'PUT',
+      headers: authHeaders()
     });
     const data = await res.json();
     alert(data.message);
@@ -53,7 +64,7 @@ function AdminPanel() {
     if (!reason) return;
     const res = await fetch(`http://localhost:5000/api/admin/resources/reject/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ reason })
     });
     const data = await res.json();
@@ -64,7 +75,8 @@ function AdminPanel() {
   const handleDeleteUser = async (id) => {
     if (!window.confirm('Delete this user?')) return;
     const res = await fetch(`http://localhost:5000/api/admin/users/${id}`, {
-      method: 'DELETE'
+      method: 'DELETE',
+      headers: authHeaders()
     });
     const data = await res.json();
     alert(data.message);

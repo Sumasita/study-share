@@ -18,7 +18,12 @@ mongoose.connect(process.env.MONGO_URI)
   .then(() => console.log('MongoDB Connected!'))
   .catch(err => console.log('MongoDB Error:', err));
 
-const JWT_SECRET = 'studyshare_secret_key';
+// JWT secret now comes from the .env file (never hardcode secrets in code)
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error('ERROR: JWT_SECRET is missing in your .env file. Add it and restart.');
+  process.exit(1);
+}
 
 // ── SCHEMAS ──────────────────────────────────────────
 const userSchema = new mongoose.Schema({
@@ -67,7 +72,53 @@ const addNotification = async (username, message, type) => {
   await Notification.create({ username, message, type });
 };
 
+// Remove an uploaded file from disk (ignore errors if it is already gone)
+const removeFile = (filename) => {
+  if (!filename) return;
+  const filePath = path.join(__dirname, 'uploads', path.basename(filename));
+  fs.unlink(filePath, () => {});
+};
+
+// Delete a resource + its file + its bookmarks
+const deleteResourceCompletely = async (id) => {
+  const resource = await Resource.findByIdAndDelete(id);
+  if (resource) {
+    removeFile(resource.file_path);
+    await Bookmark.deleteMany({ resourceId: String(resource._id) });
+  }
+};
+
+// ── AUTH MIDDLEWARE ──────────────────────────────────
+// Checks the token sent by the frontend in the "Authorization: Bearer <token>" header
+const authMiddleware = (req, res, next) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) {
+    return res.status(401).json({ success: false, message: 'Please login first!' });
+  }
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch (err) {
+    return res.status(401).json({ success: false, message: 'Session expired. Please login again!' });
+  }
+};
+
+// Allows only admins. Role is checked from the database (not only from the token)
+const adminOnly = async (req, res, next) => {
+  const user = await User.findById(req.user.id);
+  if (!user || user.role !== 'admin') {
+    return res.status(403).json({ success: false, message: 'Access denied! Admins only.' });
+  }
+  next();
+};
+
 // ── FILE UPLOAD ──────────────────────────────────────
+const ALLOWED_EXTENSIONS = [
+  '.pdf', '.doc', '.docx', '.ppt', '.pptx',
+  '.xls', '.xlsx', '.txt', '.jpg', '.jpeg', '.png'
+];
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const uploadDir = path.join(__dirname, 'uploads');
@@ -75,10 +126,19 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
-    cb(null, uuidv4() + path.extname(file.originalname));
+    cb(null, uuidv4() + path.extname(file.originalname).toLowerCase());
   }
 });
-const upload = multer({ storage });
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (ALLOWED_EXTENSIONS.includes(ext)) cb(null, true);
+    else cb(new Error('File type not allowed! Allowed: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT, JPG, PNG'));
+  }
+});
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ── ROUTES ───────────────────────────────────────────
@@ -89,17 +149,28 @@ app.get('/', (req, res) => {
 
 // REGISTER
 app.post('/api/auth/register', async (req, res) => {
-  const { username, email, password, role } = req.body;
+  const { username, email, password } = req.body;
+  if (typeof username !== 'string' || typeof email !== 'string' || typeof password !== 'string'
+      || !username.trim() || !email.trim() || !password) {
+    return res.json({ success: false, message: 'All fields are required!' });
+  }
+  if (password.length < 6) {
+    return res.json({ success: false, message: 'Password must be at least 6 characters!' });
+  }
   const exists = await User.findOne({ email });
   if (exists) return res.json({ success: false, message: 'Email already registered!' });
   const hashedPassword = await bcrypt.hash(password, 10);
-  await User.create({ username, email, password: hashedPassword, role: role || 'student' });
+  // Role is ALWAYS student here. Admins are created only with createAdmin.js
+  await User.create({ username: username.trim(), email, password: hashedPassword, role: 'student' });
   res.json({ success: true, message: 'Registered successfully!' });
 });
 
 // LOGIN
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    return res.json({ success: false, message: 'Invalid email or password!' });
+  }
   const user = await User.findOne({ email });
   if (!user) return res.json({ success: false, message: 'Invalid email or password!' });
   const isMatch = await bcrypt.compare(password, user.password);
@@ -114,11 +185,18 @@ app.post('/api/auth/login', async (req, res) => {
 
 // UPLOAD RESOURCE
 app.post('/api/resources/upload', upload.single('file'), async (req, res) => {
+  if (!req.file) {
+    return res.json({ success: false, message: 'Please select a file to upload!' });
+  }
   const { title, description, category, semester, uploader } = req.body;
+  if (!title || !title.trim()) {
+    removeFile(req.file.filename);
+    return res.json({ success: false, message: 'Title is required!' });
+  }
   const newResource = await Resource.create({
     title, description, category, semester, uploader,
     file_path: req.file.filename,
-    file_type: path.extname(req.file.originalname),
+    file_type: path.extname(req.file.originalname).toLowerCase(),
     status: 'pending'
   });
   await addNotification(uploader, `Your resource "${title}" was uploaded successfully!`, 'upload');
@@ -135,20 +213,27 @@ app.get('/api/resources', async (req, res) => {
 app.get('/api/resources/download/:id', async (req, res) => {
   const resource = await Resource.findById(req.params.id);
   if (!resource) return res.json({ success: false, message: 'Resource not found!' });
+  const filePath = path.join(__dirname, 'uploads', path.basename(resource.file_path));
+  if (!fs.existsSync(filePath)) {
+    return res.json({ success: false, message: 'File is missing on the server!' });
+  }
   resource.download_count += 1;
   await resource.save();
-  const filePath = path.join(__dirname, 'uploads', resource.file_path);
   res.download(filePath);
 });
 
 // RATE RESOURCE
 app.post('/api/resources/rate/:id', async (req, res) => {
   const { username, score, review } = req.body;
+  const value = parseInt(score, 10);
+  if (!Number.isInteger(value) || value < 1 || value > 5) {
+    return res.json({ success: false, message: 'Rating must be between 1 and 5!' });
+  }
   const resource = await Resource.findById(req.params.id);
   if (!resource) return res.json({ success: false, message: 'Resource not found!' });
   const alreadyRated = resource.ratings.find(r => r.username === username);
   if (alreadyRated) return res.json({ success: false, message: 'Already rated!' });
-  resource.ratings.push({ username, score: parseInt(score), review, rated_at: new Date() });
+  resource.ratings.push({ username, score: value, review, rated_at: new Date() });
   await resource.save();
   res.json({ success: true, message: 'Rating submitted!' });
 });
@@ -162,34 +247,39 @@ app.put('/api/resources/edit/:id', async (req, res) => {
 
 // DELETE OWN RESOURCE
 app.delete('/api/resources/:id', async (req, res) => {
-  await Resource.findByIdAndDelete(req.params.id);
+  await deleteResourceCompletely(req.params.id);
   res.json({ success: true, message: 'Resource deleted!' });
 });
 
-// GET ALL USERS (Admin)
-app.get('/api/admin/users', async (req, res) => {
+// GET ALL USERS (Admin only)
+app.get('/api/admin/users', authMiddleware, adminOnly, async (req, res) => {
   const users = await User.find({}, '-password');
   res.json({ success: true, users });
 });
 
-// DELETE USER (Admin)
-app.delete('/api/admin/users/:id', async (req, res) => {
+// DELETE USER (Admin only)
+app.delete('/api/admin/users/:id', authMiddleware, adminOnly, async (req, res) => {
+  const target = await User.findById(req.params.id);
+  if (!target) return res.json({ success: false, message: 'User not found!' });
+  if (target.role === 'admin') {
+    return res.json({ success: false, message: 'Admin accounts cannot be deleted!' });
+  }
   await User.findByIdAndDelete(req.params.id);
   res.json({ success: true, message: 'User deleted!' });
 });
 
-// DELETE RESOURCE (Admin)
-app.delete('/api/admin/resources/:id', async (req, res) => {
-  await Resource.findByIdAndDelete(req.params.id);
+// DELETE RESOURCE (Admin only)
+app.delete('/api/admin/resources/:id', authMiddleware, adminOnly, async (req, res) => {
+  await deleteResourceCompletely(req.params.id);
   res.json({ success: true, message: 'Resource deleted!' });
 });
 
-// APPROVE RESOURCE
-app.put('/api/admin/resources/approve/:id', async (req, res) => {
+// APPROVE RESOURCE (Admin only)
+app.put('/api/admin/resources/approve/:id', authMiddleware, adminOnly, async (req, res) => {
   try {
     const resource = await Resource.findByIdAndUpdate(
-      req.params.id, 
-      { status: 'approved' }, 
+      req.params.id,
+      { status: 'approved' },
       { new: true }
     );
     if (!resource) return res.json({ success: false, message: 'Resource not found!' });
@@ -200,13 +290,13 @@ app.put('/api/admin/resources/approve/:id', async (req, res) => {
   }
 });
 
-// REJECT RESOURCE
-app.put('/api/admin/resources/reject/:id', async (req, res) => {
+// REJECT RESOURCE (Admin only)
+app.put('/api/admin/resources/reject/:id', authMiddleware, adminOnly, async (req, res) => {
   try {
     const { reason } = req.body;
     const resource = await Resource.findByIdAndUpdate(
-      req.params.id, 
-      { status: 'rejected', rejection_reason: reason }, 
+      req.params.id,
+      { status: 'rejected', rejection_reason: reason },
       { new: true }
     );
     if (!resource) return res.json({ success: false, message: 'Resource not found!' });
@@ -253,7 +343,19 @@ app.delete('/api/bookmarks/:username/:resourceId', async (req, res) => {
   res.json({ success: true, message: 'Bookmark removed!' });
 });
 
-const PORT = 5000;
+// ── ERROR HANDLER (must stay after all routes) ───────
+app.use((err, req, res, next) => {
+  console.error('Error:', err.message);
+  const isUploadError =
+    err instanceof multer.MulterError || (err.message || '').startsWith('File type not allowed');
+  if (isUploadError) {
+    const message = err.code === 'LIMIT_FILE_SIZE' ? 'File is too large! Maximum size is 20 MB.' : err.message;
+    return res.json({ success: false, message });
+  }
+  res.status(500).json({ success: false, message: 'Something went wrong on the server!' });
+});
+
+const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
