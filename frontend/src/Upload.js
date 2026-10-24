@@ -1,25 +1,64 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import PageLayout from './components/PageLayout';
+import { Icon, useToast, clearSession, btnPrimary, btnGhost, inputCls } from './components/ui';
+import { DEPARTMENTS, SEMESTERS, ALLOWED_EXTENSIONS, MAX_FILE_MB } from './components/constants';
 
 // Sends the login token so the server knows who is uploading
 const authHeaders = () => ({
   Authorization: 'Bearer ' + localStorage.getItem('token')
 });
 
+const labelCls = 'block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5';
+
+const formatSize = (bytes) =>
+  bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
 function Upload() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
   const [semester, setSemester] = useState('');
   const [file, setFile] = useState(null);
-  const [message, setMessage] = useState('');
-  const [isError, setIsError] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!localStorage.getItem('token')) navigate('/');
+  }, [navigate]);
+
+  // Checks the file before it is sent (the server checks again)
+  const pickFile = (f) => {
+    if (!f) return;
+    const dot = f.name.lastIndexOf('.');
+    const ext = dot >= 0 ? f.name.slice(dot).toLowerCase() : '';
+    if (!ALLOWED_EXTENSIONS.includes(ext)) {
+      toast.error('This file type is not allowed.');
+      return;
+    }
+    if (f.size > MAX_FILE_MB * 1024 * 1024) {
+      toast.error(`File is too large. Maximum size is ${MAX_FILE_MB} MB.`);
+      return;
+    }
+    setFile(f);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    pickFile(e.dataTransfer.files[0]);
+  };
 
   const handleUpload = async (e) => {
     e.preventDefault();
-    if (!file) return alert('Please select a file!');
+    if (!file) {
+      toast.error('Please select a file first.');
+      return;
+    }
 
     const formData = new FormData();
     formData.append('title', title);
@@ -29,7 +68,6 @@ function Upload() {
     formData.append('file', file);
 
     setLoading(true);
-    setMessage('');
     try {
       const res = await fetch('http://localhost:5000/api/resources/upload', {
         method: 'POST',
@@ -37,115 +75,130 @@ function Upload() {
         body: formData
       });
       const data = await res.json();
-      if (data.success) {
-        setIsError(false);
-        setMessage('Resource uploaded! It will appear after admin approval.');
-        setTimeout(() => navigate('/dashboard'), 2500);
-      } else {
-        setIsError(true);
-        setMessage(data.message);
+      if (res.status === 401) {
+        toast.error(data.message);
+        clearSession();
+        navigate('/');
+        return;
       }
+      if (data.success) {
+        toast.success('Uploaded! It will appear after admin approval.');
+        setTimeout(() => navigate('/dashboard'), 1200);
+        return;
+      }
+      toast.error(data.message);
     } catch (err) {
-      setIsError(true);
-      setMessage('Could not reach the server. Please try again!');
+      toast.error('Could not reach the server. Please try again!');
     }
     setLoading(false);
   };
 
   return (
-    <div style={{ fontFamily: 'Arial', minHeight: '100vh', backgroundColor: '#f0f2f5' }}>
-      
-      {/* NAVBAR */}
-      <div style={{ backgroundColor: '#1F4E79', padding: '15px 30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ color: 'white', margin: 0 }}>📚 Study Share</h2>
-        <button onClick={() => navigate('/dashboard')} style={{ padding: '8px 16px', backgroundColor: 'white', color: '#1F4E79', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}>
-          Back to Dashboard
-        </button>
-      </div>
-
-      {/* FORM */}
-      <div style={{ maxWidth: '600px', margin: '40px auto', backgroundColor: 'white', padding: '40px', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.1)' }}>
-        <h2 style={{ color: '#1F4E79', marginTop: 0 }}>Upload Resource</h2>
-        
-        {message && (
-          <div style={{ padding: '10px', backgroundColor: isError ? '#FFC7CE' : '#C6EFCE', color: isError ? '#9C0006' : '#375623', borderRadius: '5px', marginBottom: '20px' }}>
-            {message}
-          </div>
-        )}
-
-        <form onSubmit={handleUpload}>
-          <label style={{ color: '#333', fontWeight: 'bold' }}>Title</label>
+    <PageLayout
+      title="Upload a resource"
+      subtitle="Share notes, assignments or past papers. An admin reviews every upload before it goes live."
+      backTo="/dashboard"
+      backLabel="Back to dashboard"
+      width="max-w-2xl"
+    >
+      <form
+        onSubmit={handleUpload}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-5"
+      >
+        <div>
+          <label className={labelCls}>Title</label>
           <input
             type="text"
-            placeholder="Resource title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Data Structures: Lecture Notes"
+            maxLength={120}
             required
-            style={{ width: '100%', padding: '10px', marginBottom: '15px', marginTop: '5px', borderRadius: '5px', border: '1px solid #ccc', fontSize: '14px', boxSizing: 'border-box' }}
+            className={inputCls}
           />
+        </div>
 
-          <label style={{ color: '#333', fontWeight: 'bold' }}>Description</label>
+        <div>
+          <label className={labelCls}>Description <span className="text-slate-400 font-normal">(optional)</span></label>
           <textarea
-            placeholder="Brief description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
-            style={{ width: '100%', padding: '10px', marginBottom: '15px', marginTop: '5px', borderRadius: '5px', border: '1px solid #ccc', fontSize: '14px', boxSizing: 'border-box' }}
+            placeholder="What does this resource cover?"
+            className={inputCls}
           />
+        </div>
 
-          <label style={{ color: '#333', fontWeight: 'bold' }}>Department</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            required
-            style={{ width: '100%', padding: '10px', marginBottom: '15px', marginTop: '5px', borderRadius: '5px', border: '1px solid #ccc', fontSize: '14px', boxSizing: 'border-box' }}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className={labelCls}>Department</label>
+            <select value={category} onChange={(e) => setCategory(e.target.value)} required className={inputCls}>
+              <option value="">Select department</option>
+              {DEPARTMENTS.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Semester</label>
+            <select value={semester} onChange={(e) => setSemester(e.target.value)} required className={inputCls}>
+              <option value="">Select semester</option>
+              {SEMESTERS.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls}>File</label>
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            className={`flex flex-col items-center justify-center text-center gap-2 px-4 py-8 rounded-xl border-2 border-dashed cursor-pointer transition ${
+              dragging
+                ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                : 'border-slate-300 dark:border-slate-700 hover:border-indigo-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+            }`}
           >
-            <option value="">Select Department</option>
-            <option value="Computer Science">Computer Science</option>
-            <option value="Software Engineering">Software Engineering</option>
-            <option value="Information Technology">Information Technology</option>
-            <option value="Electrical Engineering">Electrical Engineering</option>
-            <option value="Mechanical Engineering">Mechanical Engineering</option>
-            <option value="Business Administration">Business Administration</option>
-            <option value="Mathematics">Mathematics</option>
-            <option value="Physics">Physics</option>
-            <option value="Chemistry">Chemistry</option>
-            <option value="English">English</option>
-          </select>
+            <span className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300 flex items-center justify-center">
+              <Icon name="upload" className="w-6 h-6" />
+            </span>
+            {file ? (
+              <>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white break-all">{file.name}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{formatSize(file.size)} · click to change</p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">Click to choose a file, or drag it here</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT, JPG, PNG · up to {MAX_FILE_MB} MB
+                </p>
+              </>
+            )}
+            <input
+              type="file"
+              accept={ALLOWED_EXTENSIONS.join(',')}
+              onChange={(e) => pickFile(e.target.files[0])}
+              className="hidden"
+            />
+          </label>
+        </div>
 
-          <label style={{ color: '#333', fontWeight: 'bold' }}>Semester</label>
-          <select
-            value={semester}
-            onChange={(e) => setSemester(e.target.value)}
-            required
-            style={{ width: '100%', padding: '10px', marginBottom: '15px', marginTop: '5px', borderRadius: '5px', border: '1px solid #ccc', fontSize: '14px', boxSizing: 'border-box' }}
-          >
-            <option value="">Select Semester</option>
-            <option value="Semester 1">Semester 1</option>
-            <option value="Semester 2">Semester 2</option>
-            <option value="Semester 3">Semester 3</option>
-            <option value="Semester 4">Semester 4</option>
-            <option value="Semester 5">Semester 5</option>
-            <option value="Semester 6">Semester 6</option>
-            <option value="Semester 7">Semester 7</option>
-            <option value="Semester 8">Semester 8</option>
-          </select>
-
-          <label style={{ color: '#333', fontWeight: 'bold' }}>File</label>
-          <input
-            type="file"
-            accept=".pdf,.docx,.pptx,.png,.jpg"
-            onChange={(e) => setFile(e.target.files[0])}
-            required
-            style={{ width: '100%', padding: '10px', marginBottom: '20px', marginTop: '5px', borderRadius: '5px', border: '1px solid #ccc', fontSize: '14px', boxSizing: 'border-box' }}
-          />
-
-          <button type="submit" disabled={loading} style={{ width: '100%', padding: '12px', backgroundColor: '#1F4E79', color: 'white', border: 'none', borderRadius: '5px', fontSize: '16px', cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1 }}>
-            {loading ? 'Uploading...' : 'Upload Resource'}
+        <div className="flex justify-end gap-3 pt-2">
+          <button type="button" onClick={() => navigate('/dashboard')} className={btnGhost}>Cancel</button>
+          <button type="submit" disabled={loading} className={btnPrimary}>
+            <Icon name="upload" className="w-4 h-4" />
+            {loading ? 'Uploading...' : 'Upload resource'}
           </button>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </PageLayout>
   );
 }
 

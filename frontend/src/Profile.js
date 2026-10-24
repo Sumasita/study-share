@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import PageLayout, { StatusBadge, ConfirmModal } from './components/PageLayout';
+import { Icon, ResourceCard, useToast, clearSession, btnPrimary, btnGhost } from './components/ui';
 
 // Sends the login token so the server knows who is calling
 const authHeaders = () => ({
@@ -8,140 +10,160 @@ const authHeaders = () => ({
 
 function Profile() {
   const navigate = useNavigate();
-  const username = localStorage.getItem('username');
+  const toast = useToast();
+  const username = localStorage.getItem('username') || '';
   const role = localStorage.getItem('role');
   const [resources, setResources] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const fetchMine = useCallback(async () => {
+    try {
+      // with a token the server also returns this user's pending/rejected uploads
+      const res = await fetch('http://localhost:5000/api/resources', {
+        headers: authHeaders()
+      });
+      const data = await res.json();
+      if (data.success) setResources(data.resources.filter((r) => r.uploader === username));
+    } catch (err) {
+      toast.error('Could not load your resources.');
+    }
+    setLoading(false);
+  }, [username, toast]);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
+    if (!localStorage.getItem('token')) {
       navigate('/');
       return;
     }
-    fetchMyResources();
-  }, [navigate]);
+    fetchMine();
+  }, [navigate, fetchMine]);
 
-  const fetchMyResources = async () => {
-    // with a token the server also returns this user's pending/rejected uploads
-    const res = await fetch('http://localhost:5000/api/resources', {
-      headers: authHeaders()
-    });
-    const data = await res.json();
-    if (data.success) {
-      const myResources = data.resources.filter(r => r.uploader === username);
-      setResources(myResources);
+  const confirmDelete = async () => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/resources/${deleteTarget._id}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        toast.error(data.message);
+        clearSession();
+        navigate('/');
+        return;
+      }
+      if (data.success) {
+        toast.success('Resource deleted');
+        fetchMine();
+      } else {
+        toast.error(data.message);
+      }
+    } catch (err) {
+      toast.error('Could not reach the server. Please try again!');
     }
+    setDeleteTarget(null);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this resource?')) return;
-    const res = await fetch(`http://localhost:5000/api/resources/${id}`, {
-      method: 'DELETE',
-      headers: authHeaders()
-    });
-    const data = await res.json();
-    alert(data.message);
-    if (res.status === 401) {
-      localStorage.clear();
-      navigate('/');
-      return;
-    }
-    fetchMyResources();
-  };
+  const stats = [
+    { label: 'Uploads', value: resources.length },
+    { label: 'Approved', value: resources.filter((r) => r.status === 'approved').length },
+    { label: 'Pending', value: resources.filter((r) => (r.status || 'pending') === 'pending').length },
+    { label: 'Downloads', value: resources.reduce((a, b) => a + (b.download_count || 0), 0) }
+  ];
 
   return (
-    <div className="min-h-screen bg-gray-100">
+    <PageLayout title="My profile" backTo="/dashboard" backLabel="Back to dashboard">
 
-      {/* NAVBAR */}
-      <nav className="bg-blue-900 px-8 py-4 flex justify-between items-center shadow-lg">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl">📚</span>
-          <h1 className="text-white text-xl font-bold">Study Share</h1>
-        </div>
-        <button onClick={() => navigate('/dashboard')} className="bg-white text-blue-900 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-100 transition">
-          Back to Dashboard
-        </button>
-      </nav>
-
-      <div className="max-w-4xl mx-auto px-6 py-8">
-
-        {/* PROFILE CARD */}
-        <div className="bg-white rounded-2xl shadow p-8 mb-8 flex items-center gap-6">
-          <div className="w-24 h-24 bg-blue-900 rounded-full flex items-center justify-center text-4xl text-white font-bold">
+      {/* PROFILE CARD */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 mb-6">
+        <div className="flex items-center gap-5">
+          <span className="w-20 h-20 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-3xl font-bold shrink-0">
             {username ? username[0].toUpperCase() : 'U'}
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-blue-900">{username}</h2>
-            <p className="text-gray-500 mt-1">{role === 'admin' ? 'Admin' : 'Student'} — Study Share Platform</p>
-            <div className="flex gap-4 mt-3">
-              <div className="text-center">
-                <p className="text-xl font-bold text-blue-900">{resources.length}</p>
-                <p className="text-gray-400 text-sm">Uploads</p>
-              </div>
-              <div className="text-center">
-                <p className="text-xl font-bold text-orange-500">
-                  {resources.reduce((a, b) => a + (b.download_count || 0), 0)}
-                </p>
-                <p className="text-gray-400 text-sm">Downloads</p>
-              </div>
-            </div>
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white truncate">{username}</h2>
+            <span className="inline-block mt-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+              {role === 'admin' ? 'Administrator' : 'Student'}
+            </span>
           </div>
         </div>
 
-        {/* MY RESOURCES */}
-        <div className="bg-white rounded-2xl shadow overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-100">
-            <h3 className="text-blue-900 font-bold text-lg">My Uploaded Resources</h3>
-          </div>
-
-          {resources.length === 0 ? (
-            <div className="text-center py-16 text-gray-400">
-              <div className="text-5xl mb-3">📂</div>
-              <p>You haven't uploaded any resources yet!</p>
-              <button onClick={() => navigate('/upload')} className="mt-4 bg-blue-900 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700 transition">
-                Upload Now
-              </button>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
+          {stats.map((s) => (
+            <div key={s.label} className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-3">
+              <p className="text-2xl font-bold text-slate-900 dark:text-white">{s.value}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{s.label}</p>
             </div>
-          ) : (
-            resources.map((resource) => (
-              <div key={resource._id} className="px-6 py-4 border-b border-gray-100 flex justify-between items-center hover:bg-gray-50 transition">
-                <div>
-                  <h4 className="font-bold text-blue-900 mb-1">{resource.title}</h4>
-                  <p className="text-gray-500 text-sm mb-2">{resource.description}</p>
-                  <div className="flex gap-3 flex-wrap">
-                    <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-semibold">{resource.category}</span>
-                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                      resource.status === 'approved' ? 'bg-green-100 text-green-700' :
-                      resource.status === 'rejected' ? 'bg-red-100 text-red-700' :
-                      'bg-yellow-100 text-yellow-700'
-                    }`}>
-                      {resource.status || 'pending'}
-                    </span>
-                    <span className="text-gray-400 text-xs">⬇ {resource.download_count} downloads</span>
-                    <span className="text-orange-500 text-xs">
-                      ⭐ {resource.ratings.length > 0
-                        ? (resource.ratings.reduce((a, b) => a + b.score, 0) / resource.ratings.length).toFixed(1)
-                        : 'No ratings'}
-                    </span>
-                  </div>
-                  {resource.status === 'rejected' && resource.rejection_reason && (
-                    <p className="text-red-600 text-xs mt-2">Rejected: {resource.rejection_reason}</p>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => navigate(`/edit/${resource._id}`)} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
-                    ✏️ Edit
-                  </button>
-                  <button onClick={() => handleDelete(resource._id)} className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
-                    🗑 Delete
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
+          ))}
         </div>
       </div>
-    </div>
+
+      {/* MY UPLOADS */}
+      <h2 className="font-semibold text-slate-900 dark:text-white mb-3">My uploads</h2>
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        {loading ? (
+          [1, 2].map((n) => (
+            <div key={n} className="p-5 flex gap-4 border-b last:border-b-0 border-slate-100 dark:border-slate-800 animate-pulse">
+              <div className="w-12 h-12 rounded-xl bg-slate-200 dark:bg-slate-800" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-1/3 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-3 w-2/3 rounded bg-slate-100 dark:bg-slate-800" />
+              </div>
+            </div>
+          ))
+        ) : resources.length === 0 ? (
+          <div className="text-center py-16 px-4">
+            <span className="inline-flex w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 items-center justify-center mb-4">
+              <Icon name="upload" className="w-7 h-7" />
+            </span>
+            <p className="font-semibold text-slate-900 dark:text-white">You haven't uploaded anything yet</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Share your first resource with your classmates.</p>
+            <button onClick={() => navigate('/upload')} className={`${btnPrimary} mt-5`}>
+              <Icon name="plus" className="w-4 h-4" />
+              Upload now
+            </button>
+          </div>
+        ) : (
+          resources.map((resource) => (
+            <div key={resource._id} className="border-b last:border-b-0 border-slate-100 dark:border-slate-800">
+              <ResourceCard resource={resource}>
+                <StatusBadge status={resource.status} />
+                <button
+                  onClick={() => navigate(`/edit/${resource._id}`)}
+                  aria-label="Edit resource"
+                  className={btnGhost}
+                >
+                  <Icon name="edit" className="w-4 h-4" />
+                  Edit
+                </button>
+                <button
+                  onClick={() => setDeleteTarget(resource)}
+                  aria-label="Delete resource"
+                  className={`${btnGhost} text-red-600 dark:text-red-400`}
+                >
+                  <Icon name="trash" className="w-4 h-4" />
+                </button>
+              </ResourceCard>
+              {resource.status === 'rejected' && resource.rejection_reason && (
+                <p className="px-5 pb-4 text-sm text-red-600 dark:text-red-400">
+                  Rejected: {resource.rejection_reason}
+                </p>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      <ConfirmModal
+        open={!!deleteTarget}
+        title="Delete this resource?"
+        message={deleteTarget ? `"${deleteTarget.title}" will be permanently removed.` : ''}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
+    </PageLayout>
   );
 }
 
