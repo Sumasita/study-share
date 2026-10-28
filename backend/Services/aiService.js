@@ -123,4 +123,50 @@ Content: ${text || "No text available"}
   };
 }
 
-module.exports = { extractText, analyzeResource };
+// AI se quiz (5 MCQs) aur flashcards (6) banwana
+async function generateQuiz({ title, category, text }) {
+  const prompt = `
+You are a teacher making a study quiz for university students.
+Using the study material below, return ONLY a valid JSON object in exactly this format:
+{
+  "questions": [
+    { "question": "...", "options": ["...", "...", "...", "..."], "answerIndex": 0, "explanation": "one short sentence" }
+  ],
+  "flashcards": [
+    { "front": "a term or short question", "back": "a short answer" }
+  ]
+}
+Rules:
+- Exactly 5 multiple choice questions, each with exactly 4 options.
+- answerIndex is the position (0 to 3) of the correct option. Use different positions across questions.
+- Exactly 6 flashcards.
+- Base everything on the material. If the content is empty, use the title and category.
+
+Title: ${title || ""}
+Category: ${category || ""}
+Content: ${text || "No text available"}
+`;
+
+  const result = parseJson(await callGroq(prompt));
+
+  const questions = (Array.isArray(result.questions) ? result.questions : [])
+    .filter(
+      (q) =>
+        q && q.question && Array.isArray(q.options) && q.options.length === 4 &&
+        Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex <= 3
+    )
+    .map((q) => ({
+      question: String(q.question),
+      options: q.options.map(String),
+      answerIndex: q.answerIndex,
+      explanation: String(q.explanation || ""),
+    }));
+
+  const flashcards = (Array.isArray(result.flashcards) ? result.flashcards : [])
+    .filter((f) => f && f.front && f.back)
+    .map((f) => ({ front: String(f.front), back: String(f.back) }));
+
+  if (questions.length === 0) throw new Error("AI did not return a valid quiz");
+  return { questions, flashcards };
+}
+module.exports = { extractText, analyzeResource, generateQuiz };

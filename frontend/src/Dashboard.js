@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import { ConfirmModal } from './components/PageLayout';
+import QuizModal from './components/QuizModal';
 import {
   Icon,
   ResourceCard,
@@ -83,6 +84,7 @@ function Dashboard() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [aiScores, setAiScores] = useState({}); // resource id -> AI similarity score
   const [aiSearching, setAiSearching] = useState(false);
+  const [quizTarget, setQuizTarget] = useState(null);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -420,6 +422,10 @@ function Dashboard() {
                     Rate
                   </button>
                 )}
+                <button onClick={() => setQuizTarget(resource)} className={btnGhost}>
+                  <Icon name="book" className="w-4 h-4" />
+                  Quiz
+                </button>
                 <button onClick={() => handleBookmark(resource._id)} aria-label="Save to bookmarks" title="Save to bookmarks" className={btnGhost}>
                   <Icon name="bookmark" className="w-4 h-4" />
                 </button>
@@ -443,6 +449,8 @@ function Dashboard() {
           )}
         </div>
       </main>
+
+      {quizTarget && <QuizModal resource={quizTarget} onClose={() => setQuizTarget(null)} />}
 
       <RatingModal
         open={!!rateId}

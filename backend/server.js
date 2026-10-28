@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
-const { extractText, analyzeResource } = require('./Services/aiService');
+const { extractText, analyzeResource, generateQuiz } = require('./Services/aiService');
 const { embedText, cosineSimilarity } = require('./Services/embeddingService');
 
 const app = express();
@@ -54,7 +54,8 @@ const resourceSchema = new mongoose.Schema({
   aiSubject: { type: String, default: '' },
   aiDifficulty: { type: String, default: '' },
   aiStatus: { type: String, default: 'pending' },
-  embedding: { type: [Number], default: [], select: false }
+  embedding: { type: [Number], default: [], select: false },
+  quizData: { type: mongoose.Schema.Types.Mixed, default: null, select: false }
 });
 
 const notificationSchema = new mongoose.Schema({
@@ -508,6 +509,8 @@ app.delete('/api/bookmarks/:username/:resourceId', authMiddleware, async (req, r
   await Bookmark.findOneAndDelete({ username, resourceId });
   res.json({ success: true, message: 'Bookmark removed!' });
 });
+
+require('./routes/quizRoute')(app, { Resource, User, authMiddleware, extractText, generateQuiz });
 
 // ── ERROR HANDLER (must stay after all routes) ───────
 app.use((err, req, res, next) => {
