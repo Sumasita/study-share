@@ -9,6 +9,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
+const { extractText, analyzeResource } = require('./Services/aiService');
+const { embedText, cosineSimilarity } = require('./Services/embeddingService');
 
 const app = express();
 app.use(cors());
@@ -46,7 +48,13 @@ const resourceSchema = new mongoose.Schema({
   download_count: { type: Number, default: 0 },
   ratings: [{ username: String, score: Number, review: String, rated_at: Date }],
   status: { type: String, default: 'pending' },
-  rejection_reason: String
+  rejection_reason: String,
+  aiSummary: { type: String, default: '' },
+  aiTags: { type: [String], default: [] },
+  aiSubject: { type: String, default: '' },
+  aiDifficulty: { type: String, default: '' },
+  aiStatus: { type: String, default: 'pending' },
+  embedding: { type: [Number], default: [], select: false }
 });
 
 const notificationSchema = new mongoose.Schema({
@@ -85,6 +93,54 @@ const deleteResourceCompletely = async (id) => {
   if (resource) {
     removeFile(resource.file_path);
     await Bookmark.deleteMany({ resourceId: String(resource._id) });
+  }
+}; 
+
+// Run AI analysis in the background (summary, tags, subject, difficulty)
+const runAiAnalysis = async (resourceId) => {
+  console.log('AI analysis started for:', resourceId);
+  try {
+    const resource = await Resource.findById(resourceId);
+    if (!resource) return;
+    const filePath = path.join(__dirname, 'uploads', path.basename(resource.file_path));
+    const text = await extractText(filePath, resource.file_type);
+    const result = await analyzeResource({
+      title: resource.title,
+      description: resource.description,
+      category: resource.category,
+      text
+    });
+    await Resource.findByIdAndUpdate(resourceId, {
+      aiSummary: result.summary,
+      aiTags: result.tags,
+      aiSubject: result.subject,
+      aiDifficulty: result.difficulty,
+      aiStatus: 'done'
+    });
+    console.log('AI analysis done for:', resource.title);
+  } catch (err) {
+    console.error('AI analysis failed:', err.message);
+        await Resource.findByIdAndUpdate(resourceId, { aiStatus: 'failed' }).catch(() => {});
+  } finally {
+    await saveEmbedding(resourceId);
+  }
+};
+// Text that describes a resource (used to build its embedding)
+const buildSearchText = (r) =>
+  [r.title, r.description, r.category, r.semester, r.aiSubject, (r.aiTags || []).join(', '), r.aiSummary]
+    .filter(Boolean)
+    .join('. ');
+
+// Create and save the embedding (meaning vector) of a resource
+const saveEmbedding = async (resourceId) => {
+  try {
+    const r = await Resource.findById(resourceId);
+    if (!r) return;
+    const vector = await embedText(buildSearchText(r));
+    await Resource.findByIdAndUpdate(resourceId, { embedding: vector });
+    console.log('Embedding saved for:', r.title);
+  } catch (err) {
+    console.error('Embedding failed:', err.message);
   }
 };
 
@@ -217,6 +273,7 @@ app.post('/api/resources/upload', authMiddleware, upload.single('file'), async (
     removeFile(req.file.filename);
     return res.json({ success: false, message: 'Title is required!' });
   }
+  console.log('Upload received:', title);
   const newResource = await Resource.create({
     title, description, category, semester, uploader,
     file_path: req.file.filename,
@@ -224,6 +281,7 @@ app.post('/api/resources/upload', authMiddleware, upload.single('file'), async (
     status: 'pending'
   });
   await addNotification(uploader, `Your resource "${title}" was uploaded successfully!`, 'upload');
+  runAiAnalysis(newResource._id); // runs in the background, does not slow the upload
   res.json({ success: true, message: 'Resource uploaded!', id: newResource._id });
 });
 
@@ -242,6 +300,42 @@ app.get('/api/resources', optionalAuth, async (req, res) => {
   }
   const resources = await Resource.find(filter);
   res.json({ success: true, resources });
+});
+// SEMANTIC SEARCH (finds resources by meaning, not only by exact words)
+app.get('/api/resources/search', optionalAuth, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ success: true, results: [] });
+  try {
+    // same visibility rules as the normal resources list
+    let filter = { status: 'approved' };
+    if (req.user) {
+      const user = await User.findById(req.user.id);
+      if (user && user.role === 'admin') {
+        filter = {};
+      } else if (user) {
+        filter = { $or: [{ status: 'approved' }, { uploader: user.username }] };
+      }
+    }
+    const resources = await Resource.find(filter).select('+embedding');
+    const queryVector = await embedText(q);
+
+    const results = resources
+      .filter((r) => r.embedding && r.embedding.length === queryVector.length)
+      .map((r) => {
+        const obj = r.toObject();
+        const score = cosineSimilarity(queryVector, r.embedding);
+        delete obj.embedding;
+        return { ...obj, score };
+      })
+      .filter((r) => r.score >= 0.2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 20);
+
+    res.json({ success: true, results });
+  } catch (err) {
+    console.error('Search failed:', err.message);
+    res.json({ success: false, message: 'Search failed. Please try again!' });
+  }
 });
 
 // DOWNLOAD RESOURCE (only approved resources can be downloaded)
@@ -329,6 +423,18 @@ app.delete('/api/admin/users/:id', authMiddleware, adminOnly, async (req, res) =
 app.delete('/api/admin/resources/:id', authMiddleware, adminOnly, async (req, res) => {
   await deleteResourceCompletely(req.params.id);
   res.json({ success: true, message: 'Resource deleted!' });
+});
+
+// DOWNLOAD ANY FILE FOR REVIEW (Admin only, works for pending resources too)
+// Does not increase the public download count.
+app.get('/api/admin/resources/file/:id', authMiddleware, adminOnly, async (req, res) => {
+  const resource = await Resource.findById(req.params.id);
+  if (!resource) return res.status(404).json({ success: false, message: 'Resource not found!' });
+  const filePath = path.join(__dirname, 'uploads', path.basename(resource.file_path));
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ success: false, message: 'File is missing on the server!' });
+  }
+  res.download(filePath);
 });
 
 // APPROVE RESOURCE (Admin only)

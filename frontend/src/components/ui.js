@@ -245,6 +245,12 @@ const fileStyle = (ext) =>
     cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
   };
 
+  const DIFFICULTY_STYLES = {
+  Beginner: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  Intermediate: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  Advanced: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+};
+
 // children = the action buttons shown on the right
 export function ResourceCard({ resource, children }) {
   const ratings = resource.ratings || [];
@@ -256,18 +262,33 @@ export function ResourceCard({ resource, children }) {
       <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-xs font-bold shrink-0 ${fs.cls}`}>
         {fs.label}
       </div>
-
-      <div className="flex-1 min-w-0">
+      
+            <div className="flex-1 min-w-0">
         <h4 className="font-semibold text-slate-900 dark:text-white truncate">{resource.title}</h4>
         {resource.description && (
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{resource.description}</p>
         )}
+
+        {resource.aiSummary && (
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-3">
+            <span className="mr-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300 text-[10px] font-bold uppercase tracking-wide">
+              AI summary
+            </span>
+            {resource.aiSummary}
+          </p>
+        )}
+
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2 text-xs text-slate-500 dark:text-slate-400">
           <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 font-medium">
             {resource.category}
           </span>
           {resource.semester && (
             <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 font-medium">{resource.semester}</span>
+          )}
+          {resource.aiDifficulty && (
+            <span className={`px-2 py-0.5 rounded-full font-medium ${DIFFICULTY_STYLES[resource.aiDifficulty] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+              {resource.aiDifficulty}
+            </span>
           )}
           <span>by {resource.uploader}</span>
           <span className="inline-flex items-center gap-1">
@@ -279,8 +300,18 @@ export function ResourceCard({ resource, children }) {
             {ratings.length > 0 ? `${avg.toFixed(1)} (${ratings.length})` : 'No ratings'}
           </span>
         </div>
-      </div>
 
+        {resource.aiTags && resource.aiTags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {resource.aiTags.slice(0, 5).map((tag) => (
+              <span key={tag} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 text-xs">
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      
       <div className="flex items-center gap-2 shrink-0">{children}</div>
     </div>
   );

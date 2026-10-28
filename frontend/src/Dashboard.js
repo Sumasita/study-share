@@ -31,6 +31,15 @@ const TYPES = [
 
 const avgRating = (r) => r.ratings.reduce((a, b) => a + b.score, 0) / r.ratings.length;
 
+// Plain words in the title or department
+const keywordMatch = (r, text) =>
+  (r.title || '').toLowerCase().includes(text) ||
+  (r.category || '').toLowerCase().includes(text);
+
+// Turns the AI similarity number into a readable label
+const matchLabel = (score) =>
+  score >= 0.45 ? 'Strong match' : score >= 0.3 ? 'Good match' : 'Related';
+
 // A small ranked list used for "Top Rated" and "Most Downloaded"
 function RankedList({ title, icon, tone, items, emptyText, right }) {
   return (
@@ -72,6 +81,8 @@ function Dashboard() {
   const [filterSemester, setFilterSemester] = useState('');
   const [rateId, setRateId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [aiScores, setAiScores] = useState({}); // resource id -> AI similarity score
+  const [aiSearching, setAiSearching] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -81,6 +92,38 @@ function Dashboard() {
     }
     fetchResources();
   }, [navigate]);
+
+  // AI (semantic) search: runs 0.5 seconds after the student stops typing
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 3) {
+      setAiScores({});
+      setAiSearching(false);
+      return;
+    }
+    setAiSearching(true);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `http://localhost:5000/api/resources/search?q=${encodeURIComponent(q)}`,
+          { headers: authHeaders() }
+        );
+        const data = await res.json();
+        if (cancelled) return;
+        const scores = {};
+        if (data.success) data.results.forEach((r) => { scores[r._id] = r.score; });
+        setAiScores(scores);
+      } catch (err) {
+        if (!cancelled) setAiScores({});
+      }
+      if (!cancelled) setAiSearching(false);
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
 
   const fetchResources = async () => {
     try {
@@ -184,16 +227,22 @@ function Dashboard() {
     .sort((a, b) => b.download_count - a.download_count)
     .slice(0, 3);
 
-  const filtered = approved.filter((r) => {
-    const text = search.toLowerCase();
-    const matchSearch =
-      (r.title || '').toLowerCase().includes(text) ||
-      (r.category || '').toLowerCase().includes(text);
-    const matchType = filterType ? r.file_type === filterType : true;
-    const matchCategory = filterCategory ? r.category === filterCategory : true;
-    const matchSemester = filterSemester ? r.semester === filterSemester : true;
-    return matchSearch && matchType && matchCategory && matchSemester;
-  });
+  const searchText = search.trim().toLowerCase();
+
+  const filtered = approved
+    .filter((r) => {
+      const matchSearch =
+        !searchText || keywordMatch(r, searchText) || (aiScores[r._id] || 0) > 0;
+      const matchType = filterType ? r.file_type === filterType : true;
+      const matchCategory = filterCategory ? r.category === filterCategory : true;
+      const matchSemester = filterSemester ? r.semester === filterSemester : true;
+      return matchSearch && matchType && matchCategory && matchSemester;
+    })
+    .sort((a, b) => {
+      if (!searchText) return 0;
+      const rank = (r) => (aiScores[r._id] || 0) + (keywordMatch(r, searchText) ? 0.3 : 0);
+      return rank(b) - rank(a); // best match first
+    });
 
   const hasFilters = search || filterType || filterCategory || filterSemester;
   const clearFilters = () => {
@@ -278,11 +327,16 @@ function Dashboard() {
             <Icon name="search" className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search by title or department..."
+              placeholder="Search by meaning, e.g. programs waiting for each other..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className={`${inputCls} pl-9`}
+              className={`${inputCls} pl-9 pr-28`}
             />
+            {aiSearching && (
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-violet-600 dark:text-violet-300">
+                AI searching...
+              </span>
+            )}
           </div>
           <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={`${inputCls} sm:w-auto`}>
             <option value="">All types</option>
@@ -351,6 +405,11 @@ function Dashboard() {
           ) : (
             filtered.map((resource) => (
               <ResourceCard key={resource._id} resource={resource}>
+                {searchText && (aiScores[resource._id] || 0) > 0 && (
+                  <span className="px-2 py-1 rounded-full bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-300 text-xs font-semibold whitespace-nowrap">
+                    {matchLabel(aiScores[resource._id])}
+                  </span>
+                )}
                 <button onClick={() => handleDownload(resource._id)} className={btnPrimary}>
                   <Icon name="download" className="w-4 h-4" />
                   Download
