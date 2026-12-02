@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, ThemeToggle, Stars, btnPrimary, btnGhost } from './components/ui';
+import { API_URL } from './config';
 
 const FEATURES = [
   { icon: 'upload', title: 'Upload resources', desc: 'Share notes, assignments, presentations and past papers with your classmates in a few clicks.' },
@@ -34,7 +35,7 @@ function LandingPage() {
   useEffect(() => {
     const loadStats = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/resources');
+        const res = await fetch(API_URL + '/api/resources');
         const data = await res.json();
         if (data.success) {
           setStats({

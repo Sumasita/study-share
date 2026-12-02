@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageLayout from './components/PageLayout';
 import { Icon, ResourceCard, useToast, clearSession, btnPrimary, btnGhost } from './components/ui';
+import { API_URL } from './config';
 
 // Sends the login token so the server knows whose bookmarks to use
 const authHeaders = () => ({
@@ -17,7 +18,7 @@ function Bookmarks() {
 
   const fetchBookmarks = useCallback(async () => {
     try {
-      const res = await fetch(`http://localhost:5000/api/bookmarks/${username}`, {
+      const res = await fetch(`${API_URL}/api/bookmarks/${username}`, {
         headers: authHeaders()
       });
       if (res.status === 401) {
@@ -43,7 +44,7 @@ function Bookmarks() {
 
   const handleRemove = async (resourceId) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/bookmarks/${username}/${resourceId}`, {
+      const res = await fetch(`${API_URL}/api/bookmarks/${username}/${resourceId}`, {
         method: 'DELETE',
         headers: authHeaders()
       });
@@ -63,7 +64,7 @@ function Bookmarks() {
   };
 
   const handleDownload = (id) => {
-    window.open(`http://localhost:5000/api/resources/download/${id}`, '_blank');
+    window.open(`${API_URL}/api/resources/download/${id}`, '_blank');
     toast.info('Download started');
     setTimeout(fetchBookmarks, 1500); // refresh so the download count updates
   };

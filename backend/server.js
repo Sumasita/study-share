@@ -13,7 +13,7 @@ const { extractText, analyzeResource, generateQuiz } = require('./Services/aiSer
 const { embedText, cosineSimilarity } = require('./Services/embeddingService');
 
 const app = express();
-app.use(cors());
+app.use(cors({ origin: process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : true }));
 app.use(express.json());
 
 mongoose.connect(process.env.MONGO_URI)

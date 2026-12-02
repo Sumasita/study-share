@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import PageLayout from './components/PageLayout';
 import { useToast, clearSession, btnPrimary, btnGhost, inputCls } from './components/ui';
 import { DEPARTMENTS } from './components/constants';
+import { API_URL } from './config';
 
 // Sends the login token so the server knows who is editing
 const authHeaders = () => ({
@@ -28,7 +29,7 @@ function EditResource() {
     }
     const load = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/resources', {
+        const res = await fetch(`${API_URL}/api/resources`, {
           headers: authHeaders()
         });
         const data = await res.json();
@@ -54,7 +55,7 @@ function EditResource() {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/resources/edit/${id}`, {
+      const res = await fetch(`${API_URL}/api/resources/edit/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ title, description, category })

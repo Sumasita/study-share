@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Icon, btnGhost } from './ui';
 import QuizQuestions from './QuizQuestions';
 import FlashcardView from './FlashcardView';
+import { API_URL } from '../config';
 
 const authHeaders = () => ({
   Authorization: 'Bearer ' + localStorage.getItem('token')
@@ -18,7 +19,7 @@ function QuizModal({ resource, onClose }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`http://localhost:5000/api/resources/${resource._id}/quiz`, {
+        const res = await fetch(`${API_URL}/api/resources/${resource._id}/quiz`, {
           headers: authHeaders()
         });
         const data = await res.json();

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import PageLayout from './components/PageLayout';
 import { Icon, useToast, clearSession, btnPrimary, btnGhost, inputCls } from './components/ui';
 import { DEPARTMENTS, SEMESTERS, ALLOWED_EXTENSIONS, MAX_FILE_MB } from './components/constants';
+import { API_URL } from './config';
 
 // Sends the login token so the server knows who is uploading
 const authHeaders = () => ({
@@ -69,7 +70,7 @@ function Upload() {
 
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/resources/upload', {
+      const res = await fetch(API_URL + '/api/resources/upload', {
         method: 'POST',
         headers: authHeaders(),
         body: formData

@@ -13,6 +13,7 @@ import {
   btnGhost,
   inputCls
 } from './components/ui';
+import { API_URL } from './config';
 
 // Sends the login token with requests that need to know who is calling
 const authHeaders = () => ({
@@ -108,7 +109,7 @@ function Dashboard() {
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
-          `http://localhost:5000/api/resources/search?q=${encodeURIComponent(q)}`,
+          `${API_URL}/api/resources/search?q=${encodeURIComponent(q)}`,
           { headers: authHeaders() }
         );
         const data = await res.json();
@@ -129,7 +130,7 @@ function Dashboard() {
 
   const fetchResources = async () => {
     try {
-      const res = await fetch('http://localhost:5000/api/resources', {
+      const res = await fetch(API_URL + '/api/resources', {
         headers: authHeaders()
       });
       const data = await res.json();
@@ -141,14 +142,14 @@ function Dashboard() {
   };
 
   const handleDownload = (id) => {
-    window.open(`http://localhost:5000/api/resources/download/${id}`, '_blank');
+    window.open(`${API_URL}/api/resources/download/${id}`, '_blank');
     toast.info('Download started');
     setTimeout(fetchResources, 1500); // refresh so the download count updates
   };
 
   const submitRating = async (score, review) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/resources/rate/${rateId}`, {
+      const res = await fetch(`${API_URL}/api/resources/rate/${rateId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ score, review })
@@ -174,7 +175,7 @@ function Dashboard() {
 
   const handleBookmark = async (id) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/bookmarks/${username}/${id}`, {
+      const res = await fetch(`${API_URL}/api/bookmarks/${username}/${id}`, {
         method: 'POST',
         headers: authHeaders()
       });
@@ -194,7 +195,7 @@ function Dashboard() {
 
   const confirmDelete = async () => {
     try {
-      const res = await fetch(`http://localhost:5000/api/resources/${deleteTarget._id}`, {
+      const res = await fetch(`${API_URL}/api/resources/${deleteTarget._id}`, {
         method: 'DELETE',
         headers: authHeaders()
       });

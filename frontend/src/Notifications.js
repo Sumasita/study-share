@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageLayout from './components/PageLayout';
 import { Icon, useToast, clearSession, btnGhost } from './components/ui';
+import { API_URL } from './config';
 
 // Sends the login token so the server knows whose notifications to return
 const authHeaders = () => ({
@@ -39,7 +40,7 @@ function Notifications() {
 
   const fetchNotifications = useCallback(async () => {
     try {
-      const res = await fetch(`http://localhost:5000/api/notifications/${username}`, {
+      const res = await fetch(`${API_URL}/api/notifications/${username}`, {
         headers: authHeaders()
       });
       if (res.status === 401) {
@@ -65,7 +66,7 @@ function Notifications() {
 
   const markAllRead = async () => {
     try {
-      await fetch(`http://localhost:5000/api/notifications/read/${username}`, {
+      await fetch(`${API_URL}/api/notifications/read/${username}`, {
         method: 'PUT',
         headers: authHeaders()
       });

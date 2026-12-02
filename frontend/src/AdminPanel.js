@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageLayout, { StatusBadge, ConfirmModal } from './components/PageLayout';
 import { Icon, ResourceCard, useToast, clearSession, btnGhost, inputCls } from './components/ui';
+import { API_URL } from './config';
 
-const API = 'http://localhost:5000';
+const API = API_URL;
 
 // Sends the login token with admin requests so the server knows who is calling
 const authHeaders = () => ({

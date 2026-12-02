@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AuthLayout, { Field } from './components/AuthLayout';
 import { useToast, btnPrimary } from './components/ui';
+import { API_URL } from './config';
 
 function Register() {
   const [username, setUsername] = useState('');
@@ -15,7 +16,7 @@ function Register() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/auth/register', {
+      const res = await fetch(API_URL + '/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), email: email.trim(), password })

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, ThemeToggle, clearSession, btnPrimary } from './ui';
+import { API_URL } from '../config';
 
 // Sends the login token so the server knows whose notifications to count
 const authHeaders = () => ({
@@ -31,7 +32,7 @@ function Navbar() {
   useEffect(() => {
     const loadUnread = async () => {
       try {
-        const res = await fetch(`http://localhost:5000/api/notifications/${username}`, {
+        const res = await fetch(`${API_URL}/api/notifications/${username}`, {
           headers: authHeaders()
         });
         const data = await res.json();

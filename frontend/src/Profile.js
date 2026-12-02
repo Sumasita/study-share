@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageLayout, { StatusBadge, ConfirmModal } from './components/PageLayout';
 import { Icon, ResourceCard, useToast, clearSession, btnPrimary, btnGhost } from './components/ui';
+import { API_URL } from './config';
 
 // Sends the login token so the server knows who is calling
 const authHeaders = () => ({
@@ -20,7 +21,7 @@ function Profile() {
   const fetchMine = useCallback(async () => {
     try {
       // with a token the server also returns this user's pending/rejected uploads
-      const res = await fetch('http://localhost:5000/api/resources', {
+      const res = await fetch(`${API_URL}/api/resources`, {
         headers: authHeaders()
       });
       const data = await res.json();
@@ -41,7 +42,7 @@ function Profile() {
 
   const confirmDelete = async () => {
     try {
-      const res = await fetch(`http://localhost:5000/api/resources/${deleteTarget._id}`, {
+      const res = await fetch(`${API_URL}/api/resources/${deleteTarget._id}`, {
         method: 'DELETE',
         headers: authHeaders()
       });
