@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "multer": "^2.2.0",
-    "uuid": "^14.0.1"
-  }
-}
