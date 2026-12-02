@@ -1,3 +1,8 @@
 node_modules/
 .env
 backend/uploads/
+backend/data/
+build/
+.DS_Store
+/package.json
+/package-lock.json
